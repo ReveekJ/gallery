@@ -17,6 +17,7 @@ import { GalleryServerController } from 'src/gallery/controllers/gallery-server.
 import { GallerySpacePersonController } from 'src/gallery/controllers/gallery-space-person.controller.js';
 import { GalleryTimelineController } from 'src/gallery/controllers/gallery-timeline.controller.js';
 import { GalleryRawUploadController } from 'src/gallery/controllers/raw-upload.controller.js';
+import { SpacePersonRuleController } from 'src/gallery/controllers/space-person-rule.controller.js';
 import { SpatialSceneAdminController } from 'src/gallery/controllers/spatial-scene-admin.controller.js';
 import { CleanupRepository } from 'src/gallery/repositories/cleanup.repository.js';
 import { DataSaverVideoRepository } from 'src/gallery/repositories/data-saver-video.repository.js';
@@ -35,6 +36,8 @@ import { PetFaceRepository } from 'src/gallery/repositories/pet-face.repository.
 import { QueueMaintenanceRepository } from 'src/gallery/repositories/queue-maintenance.repository.js';
 import { SmartFacetRepository } from 'src/gallery/repositories/smart-facet.repository.js';
 import { SpaceAlbumRepository } from 'src/gallery/repositories/space-album.repository.js';
+import { SpacePersonDeliveryRepository } from 'src/gallery/repositories/space-person-delivery.repository.js';
+import { SpacePersonRuleRepository } from 'src/gallery/repositories/space-person-rule.repository.js';
 import { SpatialSceneRepository } from 'src/gallery/repositories/spatial-scene.repository.js';
 import { StorageUsageRepository } from 'src/gallery/repositories/storage-usage.repository.js';
 import { VideoFaceRepository } from 'src/gallery/repositories/video-face.repository.js';
@@ -51,6 +54,8 @@ import { GalleryStackService } from 'src/gallery/services/gallery-stack.service.
 import { PersonCoverService } from 'src/gallery/services/person-cover.service.js';
 import { GalleryRawUploadService } from 'src/gallery/services/raw-upload.service.js';
 import { RuleMemoryService } from 'src/gallery/services/rule-memory.service.js';
+import { SpacePersonDeliveryService } from 'src/gallery/services/space-person-delivery.service.js';
+import { SpacePersonRuleService } from 'src/gallery/services/space-person-rule.service.js';
 import { SpatialSceneService } from 'src/gallery/services/spatial-scene.service.js';
 import { StorageTemplateS3Service } from 'src/gallery/services/storage-template-s3.service.js';
 import { StorageUsageService } from 'src/gallery/services/storage-usage.service.js';
@@ -85,6 +90,7 @@ import { UserGroupService } from 'src/services/user-group.service.js';
 // segment wins over an upstream `:id` route on the same prefix. Services are spread first so fork event handlers
 // keep running before same-priority upstream ones, e.g. before SystemConfigService's ConfigUpdate clears the cache.
 export const galleryControllers = [
+  SpacePersonRuleController,
   ClassificationController,
   CleanupController,
   FaceRepairAdminController,
@@ -110,6 +116,8 @@ export const galleryControllers = [
 ];
 
 export const galleryRepositories = [
+  SpacePersonRuleRepository,
+  SpacePersonDeliveryRepository,
   AppMetricsRepository,
   AssetFavoriteRepository,
   ClassificationRepository,
@@ -145,6 +153,8 @@ export const galleryRepositories = [
 ];
 
 export const galleryServices = [
+  SpacePersonRuleService,
+  SpacePersonDeliveryService,
   AppMetricsService,
   // not a service of its own: a provider DatabaseBackupService injects to learn where a backup goes
   BackupStoreResolver,

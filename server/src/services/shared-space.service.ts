@@ -71,6 +71,7 @@ import {
 } from 'src/enum.js';
 import { requireSpaceShareAccess } from 'src/gallery/utils/access-grants.js';
 import {
+  memberRoleForClient,
   resolveSpaceMemberManagement,
   type ServerMemberPermissionSettings,
   type SpaceMemberPermissionSettings,
@@ -81,6 +82,7 @@ import type { ArgOf } from 'src/repositories/event.repository.js';
 import {
   SHARED_SPACE_ALBUM_FOLDER_MAX_DEPTH,
   visibleSpaceAssetVisibilities,
+  type SharedSpaceRepository,
   type SpaceFaceAssignment,
 } from 'src/repositories/shared-space.repository.js';
 import { DB } from 'src/schema/index.js';
@@ -357,7 +359,7 @@ export class SharedSpaceService extends BaseService {
         albumCount,
         recentAssetIds,
         recentAssetThumbhashes,
-        members: members.map((m) => this.mapMember(m)),
+        members: members.map((m) => this.mapMember(auth, m)),
         newAssetCount,
         lastContributor,
         linkedLibraries,
@@ -430,7 +432,7 @@ export class SharedSpaceService extends BaseService {
       assetCount,
       recentAssetIds,
       recentAssetThumbhashes,
-      members: members.map((m) => this.mapMember(m)),
+      members: members.map((m) => this.mapMember(auth, m)),
       newAssetCount,
       lastViewedAt: membership.lastViewedAt ? (membership.lastViewedAt as unknown as Date).toISOString() : null,
       linkedLibraries,
@@ -571,7 +573,7 @@ export class SharedSpaceService extends BaseService {
     const activityMap = new Map(activity.map((a) => [a.addedById, a]));
 
     const enriched = members.map((member) => ({
-      ...this.mapMember(member),
+      ...this.mapMember(auth, member),
       contributionCount: countMap.get(member.userId) ?? 0,
       lastActiveAt: activityMap.get(member.userId)?.lastAddedAt
         ? (activityMap.get(member.userId)!.lastAddedAt as unknown as Date).toISOString()
@@ -650,7 +652,7 @@ export class SharedSpaceService extends BaseService {
     }
     await this.queueSpaceIdentityReconciliation({ spaceId, userId: dto.userId });
 
-    return this.mapMember(member);
+    return this.mapMember(auth, member);
   }
 
   async updateMember(
@@ -723,7 +725,7 @@ export class SharedSpaceService extends BaseService {
 
     await this.queueSpacePersonMetadataBackfill();
 
-    return this.mapMember(member);
+    return this.mapMember(auth, member);
   }
 
   async updateMemberTimeline(
@@ -759,7 +761,7 @@ export class SharedSpaceService extends BaseService {
       throw new BadRequestException('Member not found');
     }
 
-    return this.mapMember(member);
+    return this.mapMember(auth, member);
   }
 
   // The per-member half of "hide from timeline" (#1041). Deliberately gated on MEMBERSHIP, not on
@@ -905,7 +907,7 @@ export class SharedSpaceService extends BaseService {
       throw new BadRequestException('Member not found');
     }
 
-    return this.mapMember(member);
+    return this.mapMember(auth, member);
   }
 
   async removeMember(auth: AuthDto, spaceId: string, userId: string): Promise<void> {
@@ -989,8 +991,12 @@ export class SharedSpaceService extends BaseService {
   explicit add/remove is never silently dropped; the added siblings are the
   live stack members only.
   */
-  private async expandStackAssetIds(assetIds: string[], visibilities?: AssetVisibility[]): Promise<string[]> {
-    const stacked = await this.sharedSpaceRepository.getStackedAssetIds(assetIds, visibilities);
+  private async expandStackAssetIds(
+    assetIds: string[],
+    visibilities?: AssetVisibility[],
+    spaces: Pick<SharedSpaceRepository, 'getStackedAssetIds'> = this.sharedSpaceRepository,
+  ): Promise<string[]> {
+    const stacked = await spaces.getStackedAssetIds(assetIds, visibilities);
     return [...new Set([...assetIds, ...stacked])];
   }
 
@@ -1011,23 +1017,27 @@ export class SharedSpaceService extends BaseService {
     // (owner ∪ partner only, no album/space arm) closes the read→re-share→write escalation. Upstream's AssetShare now
     // also admits album members (immich-32609), so this checks the narrower pre-32609 rule explicitly.
     const assetIds = await requireSpaceShareAccess(this.accessRepository, auth, dto.assetIds, expandedAssetIds);
-    const inserted = await this.sharedSpaceRepository.addAssets(
-      assetIds.map((assetId) => ({ spaceId, assetId, addedById: auth.user.id })),
-    );
-
-    await this.sharedSpaceRepository.update(spaceId, { lastActivityAt: new Date() });
-
-    await this.sharedSpaceRepository.logActivity({
-      spaceId,
-      userId: auth.user.id,
-      type: SharedSpaceActivityType.AssetAdd,
-      data: { count: inserted.length, assetIds: dto.assetIds.slice(0, 4) },
+    const added = await this.sharedSpaceRepository.withAssetWrite(spaceId, auth.user.id, async (spaces) => {
+      const inserted = await spaces.addAssets(
+        assetIds.map((assetId) => ({ spaceId, assetId, addedById: auth.user.id })),
+      );
+      if (inserted.length === 0) {
+        return [];
+      }
+      const insertedIds = inserted.map((row) => row.assetId);
+      await spaces.update(spaceId, { lastActivityAt: new Date() });
+      await spaces.logActivity({
+        spaceId,
+        userId: auth.user.id,
+        type: SharedSpaceActivityType.AssetAdd,
+        data: { count: inserted.length, assetIds: insertedIds.slice(0, 4) },
+      });
+      const space = await spaces.getById(spaceId);
+      return space?.faceRecognitionEnabled ? insertedIds : [];
     });
-
-    const space = await this.sharedSpaceRepository.getById(spaceId);
-    if (space?.faceRecognitionEnabled) {
+    if (added.length > 0) {
       await this.jobRepository.queueAll(
-        assetIds.map((assetId) => ({
+        added.map((assetId) => ({
           name: JobName.SharedSpaceFaceMatch as const,
           data: { spaceId, assetId },
         })),
@@ -1628,43 +1638,49 @@ export class SharedSpaceService extends BaseService {
   async removeAssets(auth: AuthDto, spaceId: string, dto: SharedSpaceAssetRemoveDto): Promise<string[]> {
     await this.requireRole(auth, spaceId, SharedSpaceRole.Editor);
 
-    const space = await this.sharedSpaceRepository.getById(spaceId);
-    if (!space) {
-      throw new NotFoundException('Space not found');
-    }
-    // Only DIRECT space members can be removed here. Stack atomicity (#751) then expands from those
-    // direct selections — never from an album-projected asset, which would otherwise drag a
-    // directly-added stack sibling out of the space (S5). removeAssets deletes only shared_space_asset
-    // rows and returns exactly the ids it deleted, so any album-only sibling in the expanded set is a
-    // harmless no-op and never counted as removed.
-    const directAssetIds = await this.sharedSpaceRepository.getDirectAssetIds(spaceId, dto.assetIds);
-    const expandedAssetIds = await this.expandStackAssetIds(directAssetIds);
-    const removedAssetIds = await this.sharedSpaceRepository.removeAssets(spaceId, expandedAssetIds);
+    const removedAssetIds = await this.sharedSpaceRepository.withAssetWrite(spaceId, auth.user.id, async (spaces) => {
+      const space = await spaces.getById(spaceId);
+      if (!space) {
+        throw new NotFoundException('Space not found');
+      }
+      // Only DIRECT space members can be removed here. Stack atomicity (#751) then expands from those
+      // direct selections — never from an album-projected asset, which would otherwise drag a
+      // directly-added stack sibling out of the space (S5). removeAssets deletes only shared_space_asset
+      // rows and returns exactly the ids it deleted, so any album-only sibling in the expanded set is a
+      // harmless no-op and never counted as removed.
+      const directAssetIds = await spaces.getDirectAssetIds(spaceId, dto.assetIds);
+      const expandedAssetIds = await this.expandStackAssetIds(directAssetIds, undefined, spaces);
+      const removedAssetIds = await spaces.removeAssets(spaceId, expandedAssetIds);
 
-    // Nothing was actually a direct member (e.g. only album-projected assets were selected) — the
-    // removal is a true no-op, so we skip the activity log and thumbnail/face bookkeeping and report
-    // that zero assets were removed (the client must not claim success it did not achieve).
+      // Nothing was actually a direct member (e.g. only album-projected assets were selected) — the
+      // removal is a true no-op, so we skip the activity log and thumbnail/face bookkeeping and report
+      // that zero assets were removed (the client must not claim success it did not achieve).
+      if (removedAssetIds.length === 0) {
+        return [];
+      }
+
+      const lastAddedAt = await spaces.getLastAssetAddedAt(spaceId);
+      const updateData: { lastActivityAt: Date | null; thumbnailAssetId?: null } = {
+        lastActivityAt: lastAddedAt ?? null,
+      };
+
+      if (space?.thumbnailAssetId && removedAssetIds.includes(space.thumbnailAssetId)) {
+        updateData.thumbnailAssetId = null;
+      }
+
+      await spaces.update(spaceId, updateData);
+
+      await spaces.logActivity({
+        spaceId,
+        userId: auth.user.id,
+        type: SharedSpaceActivityType.AssetRemove,
+        data: { count: removedAssetIds.length },
+      });
+      return removedAssetIds;
+    });
     if (removedAssetIds.length === 0) {
       return [];
     }
-
-    const lastAddedAt = await this.sharedSpaceRepository.getLastAssetAddedAt(spaceId);
-    const updateData: { lastActivityAt: Date | null; thumbnailAssetId?: null } = {
-      lastActivityAt: lastAddedAt ?? null,
-    };
-
-    if (space?.thumbnailAssetId && removedAssetIds.includes(space.thumbnailAssetId)) {
-      updateData.thumbnailAssetId = null;
-    }
-
-    await this.sharedSpaceRepository.update(spaceId, updateData);
-
-    await this.sharedSpaceRepository.logActivity({
-      spaceId,
-      userId: auth.user.id,
-      type: SharedSpaceActivityType.AssetRemove,
-      data: { count: removedAssetIds.length },
-    });
 
     // Multi-path face retention: an asset removed as a DIRECT space asset may still
     // be in the space via a linked album or library — only sweep faces for assets
@@ -4726,23 +4742,26 @@ export class SharedSpaceService extends BaseService {
     return this.memberManagementFor(role, space);
   }
 
-  private mapMember(member: {
-    userId: string;
-    name: string;
-    email: string;
-    role: string;
-    joinedAt: unknown;
-    profileImagePath: string;
-    profileChangedAt: unknown;
-    avatarColor: string | null;
-    showInTimeline: boolean;
-    sharePersonMetadata: boolean;
-  }): SharedSpaceMemberResponseDto {
+  private mapMember(
+    auth: AuthDto,
+    member: {
+      userId: string;
+      name: string;
+      email: string;
+      role: string;
+      joinedAt: unknown;
+      profileImagePath: string;
+      profileChangedAt: unknown;
+      avatarColor: string | null;
+      showInTimeline: boolean;
+      sharePersonMetadata: boolean;
+    },
+  ): SharedSpaceMemberResponseDto {
     return {
       userId: member.userId,
       name: member.name,
       email: member.email,
-      role: member.role as SharedSpaceRole,
+      role: memberRoleForClient(member.role as SharedSpaceRole, auth.legacySpaceRoles),
       joinedAt: (member.joinedAt as Date).toISOString(),
       profileImagePath: member.profileImagePath,
       profileChangedAt: (member.profileChangedAt as Date).toISOString(),

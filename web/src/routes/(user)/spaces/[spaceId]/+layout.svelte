@@ -4,6 +4,7 @@
   import MenuOption from '#lib/components/shared-components/context-menu/MenuOption.svelte';
   import SpaceHero from '#lib/components/spaces/space-hero.svelte';
   import SpaceTabs from '#lib/components/spaces/space-tabs.svelte';
+  import PersonRuleOption from '#lib/gallery/spaces/person-auto-add/PersonRuleOption.svelte';
   import { invalidateSpaces } from '#lib/gallery/spaces/space.query.ts';
   import { authManager } from '#lib/managers/auth-manager.svelte.ts';
   import { spaceUiManager } from '#lib/managers/space-ui-manager.svelte.ts';
@@ -285,6 +286,12 @@
             {#if isEditor}
               <hr class="my-1 border-gray-300" />
               <MenuOption text={$t('spaces_edit')} icon={mdiPencilOutline} onClick={handleEditSpace} />
+              <PersonRuleOption
+                spaceId={space.id}
+                spaceName={space.name}
+                hiddenFromMyTimeline={!showInTimeline}
+                canEdit={() => isEditor}
+              />
               <MenuOption text={$t('add_all_photos')} icon={mdiImageMultipleOutline} onClick={handleBulkAddAssets} />
             {/if}
             {#if currentMember && !isOwner}

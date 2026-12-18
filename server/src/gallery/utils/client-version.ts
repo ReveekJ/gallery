@@ -1,5 +1,5 @@
 import { IncomingHttpHeaders } from 'node:http';
-import { SemVer, coerce, lt } from 'semver';
+import { SemVer, coerce, lt, lte } from 'semver';
 import { immichVersion, serverVersion } from 'src/constants.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { getAppVersionFromUA } from 'src/utils/request.js';
@@ -42,8 +42,16 @@ export const classifyClient = (headers: IncomingHttpHeaders, auth: AuthDto): Aut
   }
 
   const appVersion = coerce(getAppVersionFromUA(headers['user-agent'] ?? ''));
-  return !headers[GALLERY_APP_HEADER] && appVersion && lt(appVersion, BIRTHDAY_MEMORY_MIN_APP)
-    ? { ...auth, legacyGalleryApp: true }
+  const declared = headers[GALLERY_APP_HEADER];
+  const nativeVersion = appVersion ?? (headers.devicetype && typeof declared === 'string' ? coerce(declared) : null);
+  const legacySpaceRoles = nativeVersion?.major === GALLERY_APP_MIN_MAJOR && lte(nativeVersion, '5.11.1');
+  const legacyMemories = !declared && appVersion && lt(appVersion, BIRTHDAY_MEMORY_MIN_APP);
+  return legacySpaceRoles || legacyMemories
+    ? {
+        ...auth,
+        ...(legacySpaceRoles && { legacySpaceRoles: true }),
+        ...(legacyMemories && { legacyGalleryApp: true }),
+      }
     : auth;
 };
 

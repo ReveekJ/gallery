@@ -1,6 +1,10 @@
 import type { SharedSpaceMemberManagementDto } from 'src/dtos/shared-space.dto.js';
 import { SharedSpaceRole } from 'src/enum.js';
 
+export function memberRoleForClient(role: SharedSpaceRole, legacySpaceRoles?: boolean): SharedSpaceRole {
+  return legacySpaceRoles && role === SharedSpaceRole.Contributor ? SharedSpaceRole.Editor : role;
+}
+
 export type SpaceMemberPermissionSettings = {
   editorsCanAddMembers: boolean | null;
   editorsCanChangeRoles: boolean | null;

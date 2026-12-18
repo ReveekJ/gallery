@@ -50,8 +50,8 @@ describe(classifyClient.name, () => {
     ['the x-gallery-app header', { 'x-gallery-app': '5.4.0', 'user-agent': 'Mozilla/5.0' }],
     ['the header alongside an old app User-Agent', { 'x-gallery-app': '5.7.1', 'user-agent': 'immich-android/5.7.1' }],
     ['a Gallery app at 5.8.0', { 'user-agent': 'immich-ios/5.8.0' }],
-  ])('leaves a Gallery client that decodes birthday memories unmarked: %s', (_, headers) => {
-    expect(classifyClient(headers, auth)).toBe(auth);
+  ])('does not restrict birthday memories for a compatible client: %s', (_, headers) => {
+    expect(classifyClient(headers, auth).legacyGalleryApp).toBeUndefined();
   });
 
   // immich-30831's `birthday` memory type first reached the Gallery app's generated client in 5.8.0.
@@ -59,7 +59,7 @@ describe(classifyClient.name, () => {
     ['a Gallery android app at 5.7.1', { 'user-agent': 'immich-android/5.7.1' }],
     ['a Gallery ios app at 5.0.0', { 'user-agent': 'immich-ios/5.0.0' }],
   ])('marks %s as a legacy Gallery app', (_, headers) => {
-    expect(classifyClient(headers, auth)).toEqual({ ...auth, legacyGalleryApp: true });
+    expect(classifyClient(headers, auth)).toEqual({ ...auth, legacyGalleryApp: true, legacySpaceRoles: true });
   });
 });
 

@@ -23,6 +23,7 @@ export type AuthDto = {
   stockClient?: true;
   /** Gallery: a Gallery app before 5.8.0, which cannot decode a `birthday` memory (src/gallery/utils/client-version.ts). */
   legacyGalleryApp?: true;
+  legacySpaceRoles?: true;
 };
 
 export const isMetadataHidden = (auth?: AuthDto) => !!auth?.sharedLink && !auth.sharedLink.showExif;

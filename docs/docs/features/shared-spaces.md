@@ -123,6 +123,19 @@ Editors and Owners can add photos from their personal library into a shared spac
 
 Photos are linked by reference. They stay in your personal library and also show up in the space for every member. Removing a photo from a space does not delete it from your library.
 
+## Auto-add by person
+
+Open a space in the web app, including in Safari on an iPhone. Choose **Auto-add by person** in the space menu and select a person from your library. Each owner, contributor or editor can set one rule per space. The rule starts off.
+
+- **Review first** keeps matches private until you select photos and approve them. A photo already shared by another route keeps its existing access.
+- **Add automatically** shares the entire photo as soon as the server recognizes the person. Recognition can be wrong. Current and future members can see the photo and any Live Photo motion.
+
+Keep using normal phone backup. The rule uses the upload date, so even an old photo uploaded for the first time can match. **Choose from library** lets you select earlier uploads and manually assigned faces. The rule skips stacks, videos, external libraries, archived, hidden, locked and deleted photos.
+
+Pausing or changing the rule leaves published photos in the space. On resuming, earlier uploads are available for manual selection. Removing a published photo from the space keeps the original in your library. The rule will not add that photo or a declined photo again.
+
+Administrators can enable the feature by setting `GALLERY_SPACE_PERSON_AUTO_ADD=true` on all API and microservices processes after upgrading them together. Server face recognition is required for new matches. The space's own face recognition setting controls only the processing of photos already shared. Turning off the feature and restarting microservices pauses active rules. Users must resume them explicitly.
+
 ## Got a Lot of Photos?
 
 If you want to share a large part of your library with a space, there are two approaches:
